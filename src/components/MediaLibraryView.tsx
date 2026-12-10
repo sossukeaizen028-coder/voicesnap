@@ -173,7 +173,10 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
               multiple
               webkitdirectory=""
               className="hidden"
-              onChange={(e) => handleFilesSelected(e.target.files)}
+              onChange={(e) => {
+                handleFilesSelected(e.target.files);
+                e.target.value = '';
+              }}
             />
             <button
               type="button"

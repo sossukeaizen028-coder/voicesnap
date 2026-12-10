@@ -31,6 +31,8 @@ export const StoryCondenserPanel: React.FC<StoryCondenserPanelProps> = ({
   onApplyCondensedProject,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const createdUrlsRef = useRef<string[]>([]);
+  const appliedUrlsRef = useRef<Set<string>>(new Set());
   const [rawSegments, setRawSegments] = useState<RawStorySegment[]>([]);
   const [targetMinutes, setTargetMinutes] = useState<number>(10);
   const [customMinutes, setCustomMinutes] = useState<string>('12');
@@ -60,11 +62,20 @@ export const StoryCondenserPanel: React.FC<StoryCondenserPanelProps> = ({
 
   const handleUploadRawClips = (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    const mapped = Array.from(files).map((f) => ({
-      name: f.name,
-      sizeBytes: f.size,
-      assetUrl: URL.createObjectURL(f),
-    }));
+    for (const oldUrl of createdUrlsRef.current) {
+      if (!appliedUrlsRef.current.has(oldUrl)) URL.revokeObjectURL(oldUrl);
+    }
+    const nextUrls: string[] = [];
+    const mapped = Array.from(files).map((f) => {
+      const assetUrl = URL.createObjectURL(f);
+      nextUrls.push(assetUrl);
+      return {
+        name: f.name,
+        sizeBytes: f.size,
+        assetUrl,
+      };
+    });
+    createdUrlsRef.current = nextUrls;
     setRawSegments(buildRawSegmentsFromFiles(mapped));
   };
 
@@ -94,7 +105,10 @@ export const StoryCondenserPanel: React.FC<StoryCondenserPanelProps> = ({
             multiple
             accept="video/*,audio/*"
             className="hidden"
-            onChange={(e) => handleUploadRawClips(e.target.files)}
+            onChange={(e) => {
+              handleUploadRawClips(e.target.files);
+              e.target.value = '';
+            }}
           />
           <button
             type="button"
@@ -192,13 +206,16 @@ export const StoryCondenserPanel: React.FC<StoryCondenserPanelProps> = ({
           <button
             type="button"
             disabled={!previewResult || rawSegments.length === 0}
-            onClick={() =>
-              previewResult &&
+            onClick={() => {
+              if (!previewResult) return;
+              rawSegments.forEach((s) => {
+                if (s.assetUrl) appliedUrlsRef.current.add(s.assetUrl);
+              });
               onApplyCondensedProject(
                 previewResult.project,
                 `Assembled ${effectiveTargetMinutes}-min Morning → Evening cut from ${rawMinutes} min of raw footage`
-              )
-            }
+              );
+            }}
             className="min-h-[44px] w-full lg:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#F5B451] text-[#0A0B0D] text-xs font-semibold hover:bg-[#f7c26d] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
           >
             <Play className="w-3.5 h-3.5 fill-current" />

@@ -60,8 +60,15 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
+const LATEST_ID_KEY = 'vocalsnap_latest_project_id';
+
 export async function saveProjectLocal(project: StudioProject): Promise<void> {
   await saveProjectToOpfs(project);
+  try {
+    localStorage.setItem(LATEST_ID_KEY, project.id);
+  } catch {
+    // ignore storage access issues
+  }
   try {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
@@ -85,16 +92,41 @@ export async function saveProjectLocal(project: StudioProject): Promise<void> {
   }
 }
 
-export async function loadProjectLocal(projectId = 'sample-creator-project'): Promise<StudioProject | null> {
+export async function loadProjectLocal(projectId?: string): Promise<StudioProject | null> {
+  let targetId = projectId;
+  if (!targetId) {
+    try {
+      targetId = localStorage.getItem(LATEST_ID_KEY) || undefined;
+    } catch {
+      targetId = undefined;
+    }
+  }
+
   try {
     const db = await openDb();
-    const fromIdb = await new Promise<StudioProject | null>((resolve) => {
-      const tx = db.transaction(STORE_PROJECTS, 'readonly');
-      const req = tx.objectStore(STORE_PROJECTS).get(projectId);
-      req.onsuccess = () => resolve((req.result as StudioProject) || null);
+    if (targetId) {
+      const byId = await new Promise<StudioProject | null>((resolve) => {
+        const tx = db.transaction(STORE_PROJECTS, 'readonly');
+        const req = tx.objectStore(STORE_PROJECTS).get(targetId);
+        req.onsuccess = () => resolve((req.result as StudioProject) || null);
+        req.onerror = () => resolve(null);
+      });
+      if (byId) return byId;
+    }
+
+    const latestSnap = await new Promise<StudioProject | null>((resolve) => {
+      const tx = db.transaction(STORE_SNAPSHOTS, 'readonly');
+      const req = tx.objectStore(STORE_SNAPSHOTS).getAll();
+      req.onsuccess = () => {
+        const rows = (req.result as { savedAt: string; projectId: string; project: StudioProject }[]) || [];
+        const userRows = rows
+          .filter((r) => r.project && r.projectId !== 'sample-creator-project')
+          .sort((a, b) => (b.savedAt || '').localeCompare(a.savedAt || ''));
+        resolve(userRows[0]?.project ?? null);
+      };
       req.onerror = () => resolve(null);
     });
-    if (fromIdb) return fromIdb;
+    if (latestSnap) return latestSnap;
   } catch {
     // try OPFS / localStorage next
   }
@@ -102,12 +134,15 @@ export async function loadProjectLocal(projectId = 'sample-creator-project'): Pr
   const fromOpfs = await loadProjectFromOpfs();
   if (fromOpfs) return fromOpfs;
 
-  try {
-    const raw = localStorage.getItem(`framepulse_project_${projectId}`);
-    return raw ? (JSON.parse(raw) as StudioProject) : null;
-  } catch {
-    return null;
+  if (targetId) {
+    try {
+      const raw = localStorage.getItem(`framepulse_project_${targetId}`);
+      return raw ? (JSON.parse(raw) as StudioProject) : null;
+    } catch {
+      return null;
+    }
   }
+  return null;
 }
 
 export function downloadTextFile(filename: string, content: string, mime = 'text/plain;charset=utf-8') {

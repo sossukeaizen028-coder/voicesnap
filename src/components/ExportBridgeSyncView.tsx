@@ -58,7 +58,7 @@ export const ExportBridgeSyncView: React.FC<ExportBridgeSyncViewProps> = ({
   const bundleInputRef = useRef<HTMLInputElement | null>(null);
   const [renderProgress, setRenderProgress] = useState<number | null>(null);
   const [renderedUrl, setRenderedUrl] = useState<string>('');
-  const [qrSvg, setQrSvg] = useState<string>('');
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [conflictModalOpen, setConflictModalOpen] = useState(false);
   const [packagingGuideOpen, setPackagingGuideOpen] = useState(false);
   const [burnWatermark, setBurnWatermark] = useState(true);
@@ -74,16 +74,21 @@ export const ExportBridgeSyncView: React.FC<ExportBridgeSyncViewProps> = ({
   };
 
   useEffect(() => {
+    return () => {
+      if (renderedUrl) URL.revokeObjectURL(renderedUrl);
+    };
+  }, [renderedUrl]);
+
+  useEffect(() => {
     const payload = `vocalsnap://pair?pin=${project.sync.pinCode}&project=${encodeURIComponent(
       project.id
     )}&mode=${project.sync.mode}`;
-    QRCode.toString(payload, {
-      type: 'svg',
+    QRCode.toDataURL(payload, {
       color: { dark: '#EDF4F6', light: '#0A0B0D' },
       margin: 1,
       width: 148,
     })
-      .then((svg) => setQrSvg(svg))
+      .then((dataUrl) => setQrDataUrl(dataUrl))
       .catch(() => {});
   }, [project.sync.pinCode, project.sync.mode, project.id]);
 
@@ -91,6 +96,7 @@ export const ExportBridgeSyncView: React.FC<ExportBridgeSyncViewProps> = ({
    * Real In-Browser Canvas Frame Renderer using MediaRecorder (WebM/MP4 stream).
    */
   const handleRenderVideo = async () => {
+    if (renderedUrl) URL.revokeObjectURL(renderedUrl);
     setRenderedUrl('');
     setRenderProgress(5);
     const canvas = document.createElement('canvas');
@@ -239,14 +245,28 @@ export const ExportBridgeSyncView: React.FC<ExportBridgeSyncViewProps> = ({
   };
 
   const handlePingLocalBridge = async () => {
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(project.aiBridge.endpointUrl);
+      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+        throw new Error('Invalid protocol');
+      }
+    } catch {
+      toast.error('Enter a valid http:// or https:// localhost URL');
+      onUpdateAiBridge({ connectionStatus: 'unreachable', detectedModels: [] });
+      return;
+    }
+
+    const isLocalHost = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(parsedUrl.hostname);
     onUpdateAiBridge({ connectionStatus: 'testing' });
     try {
       const controller = new AbortController();
       const id = setTimeout(() => controller.abort(), 1400);
-      const res = await fetch(`${project.aiBridge.endpointUrl}/api/tags`, {
-        headers: project.aiBridge.bearerToken
-          ? { Authorization: `Bearer ${project.aiBridge.bearerToken}` }
-          : undefined,
+      const res = await fetch(`${parsedUrl.origin}/api/tags`, {
+        headers:
+          isLocalHost && project.aiBridge.bearerToken
+            ? { Authorization: `Bearer ${project.aiBridge.bearerToken}` }
+            : undefined,
         signal: controller.signal,
       });
       clearTimeout(id);
@@ -435,13 +455,18 @@ export const ExportBridgeSyncView: React.FC<ExportBridgeSyncViewProps> = ({
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
+                e.target.value = '';
                 if (!file) return;
                 file.text().then((txt) => {
                   try {
                     const parsed = JSON.parse(txt) as StudioProject;
-                    if (parsed.clips && parsed.scriptLines) onImportProjectBundle(parsed);
+                    if (Array.isArray(parsed.clips) && Array.isArray(parsed.scriptLines)) {
+                      onImportProjectBundle(parsed);
+                    } else {
+                      toast.error('Invalid .vocalsnap project file');
+                    }
                   } catch {
-                    // ignore invalid JSON
+                    toast.error('Could not parse .vocalsnap JSON bundle');
                   }
                 });
               }}
@@ -596,10 +621,11 @@ export const ExportBridgeSyncView: React.FC<ExportBridgeSyncViewProps> = ({
           </div>
 
           <div className="flex flex-col sm:flex-row items-center gap-5 bg-[#0A0B0D] border border-[#252A34] rounded-xl p-4">
-            <div
-              className="shrink-0 rounded-lg overflow-hidden border border-[#252A34]"
-              dangerouslySetInnerHTML={{ __html: qrSvg }}
-            />
+            <div className="shrink-0 rounded-lg overflow-hidden border border-[#252A34] w-[148px] h-[148px] bg-[#0A0B0D] flex items-center justify-center">
+              {qrDataUrl ? (
+                <img src={qrDataUrl} alt="Local Wi-Fi QR pairing code" width={148} height={148} />
+              ) : null}
+            </div>
             <div className="space-y-3 flex-1 w-full">
               <div>
                 <div className="text-[11px] text-[#7C93A6]">4-Digit Pairing PIN</div>
