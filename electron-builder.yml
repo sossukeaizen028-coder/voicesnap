@@ -1,0 +1,21 @@
+appId: com.vocalsnap.studio
+productName: VocalSnap
+copyright: Copyright © 2026 VocalSnap
+directories:
+  output: release
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  artifactName: VocalSnap-${version}-win-${arch}.${ext}
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true

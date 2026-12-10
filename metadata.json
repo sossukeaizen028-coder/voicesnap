@@ -1,0 +1,6 @@
+{
+  "name": "FramePulse Studio",
+  "description": "Offline-first pro video and voiceover auto-assembly studio with dynamic voiceover-driven timeline pacing, multi-image compositing, green-screen PiP obstacle avoidance, local AI/agent bridges, and QR P2P sync.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
